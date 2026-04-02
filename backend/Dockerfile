@@ -10,7 +10,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data /app/seed
 
 ENV DATABASE_URL=sqlite:////app/data/spellingbee.db
 EXPOSE 8000

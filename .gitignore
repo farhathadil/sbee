@@ -1,3 +1,9 @@
 .codex
 __pycache__/
 *.pyc
+*.db
+node_modules/
+dist/
+.localnode/
+backend/.venv/
+get-pip.py

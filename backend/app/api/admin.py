@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -7,24 +9,19 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import ImportBatch, ImportItem, QuizAttempt, Word
 from ..schemas import ImportItemUpdate, WordCreate, WordOut, WordUpdate
-from ..services.parser import parse_pdf
+from ..services.parser import parse_csv, parse_pdf
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+DEFAULT_SEED_PATH = os.getenv("DEFAULT_SEED_CSV", "/app/seed/Spelling_Bee_2026_Grade7_8.csv")
 
 
 def normalize_word(value: str) -> str:
     return " ".join(value.strip().lower().split())
 
 
-@router.post("/imports/upload")
-async def upload_pdf(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    if not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported")
-
-    payload = await file.read()
-    parsed_lines, page_count = parse_pdf(payload)
-
-    batch = ImportBatch(filename=file.filename, page_count=page_count, line_count=len(parsed_lines))
+def create_import_batch(filename: str, parsed_lines, page_count: int, db: Session):
+    batch = ImportBatch(filename=filename, page_count=page_count, line_count=len(parsed_lines))
     db.add(batch)
     db.flush()
 
@@ -49,12 +46,39 @@ async def upload_pdf(file: UploadFile = File(...), db: Session = Depends(get_db)
 
     return {
         "batch_id": batch.id,
-        "filename": file.filename,
+        "filename": filename,
         "page_count": page_count,
         "line_count": len(parsed_lines),
         "pending_count": pending_count,
         "approved_count": approved_count,
     }
+
+
+@router.post("/imports/upload")
+async def upload_import_file(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    filename = file.filename or "upload"
+    payload = await file.read()
+    lower_name = filename.lower()
+
+    if lower_name.endswith(".pdf"):
+        parsed_lines, page_count = parse_pdf(payload)
+    elif lower_name.endswith(".csv"):
+        parsed_lines, page_count = parse_csv(payload)
+    else:
+        raise HTTPException(status_code=400, detail="Only PDF and CSV files are supported")
+
+    return create_import_batch(filename, parsed_lines, page_count, db)
+
+
+@router.post("/imports/seed-default")
+def seed_default_csv(db: Session = Depends(get_db)):
+    if not os.path.exists(DEFAULT_SEED_PATH):
+        raise HTTPException(status_code=404, detail=f"Seed CSV not found at {DEFAULT_SEED_PATH}")
+
+    with open(DEFAULT_SEED_PATH, "rb") as handle:
+        parsed_lines, page_count = parse_csv(handle.read())
+
+    return create_import_batch(os.path.basename(DEFAULT_SEED_PATH), parsed_lines, page_count, db)
 
 
 @router.get("/imports")
@@ -79,6 +103,7 @@ def dashboard(db: Session = Depends(get_db)):
     pending_items = db.scalar(select(func.count()).select_from(ImportItem).where(ImportItem.status == "pending")) or 0
     total_attempts = db.scalar(select(func.count()).select_from(QuizAttempt)) or 0
     avg_score = db.scalar(select(func.avg(QuizAttempt.score_percent))) or 0
+    recent_attempts = db.scalars(select(QuizAttempt).order_by(QuizAttempt.completed_at.desc()).limit(8)).all()
 
     return {
         "total_words": total_words,
@@ -86,6 +111,17 @@ def dashboard(db: Session = Depends(get_db)):
         "pending_items": pending_items,
         "total_attempts": total_attempts,
         "average_score": round(float(avg_score), 2),
+        "recent_attempts": [
+            {
+                "id": attempt.id,
+                "student_name": attempt.student_name,
+                "mode": attempt.mode,
+                "difficulty": attempt.difficulty,
+                "score_percent": attempt.score_percent,
+                "completed_at": attempt.completed_at,
+            }
+            for attempt in recent_attempts
+        ],
     }
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import io
 import re
 from dataclasses import dataclass
@@ -71,3 +72,50 @@ def parse_pdf(file_bytes: bytes) -> tuple[list[ParsedLine], int]:
         word, meaning, confidence = parse_pair(line)
         parsed.append(ParsedLine(line_no=i, raw_line=line, word=word, meaning=meaning, confidence=confidence))
     return parsed, page_count
+
+
+def parse_csv(file_bytes: bytes) -> tuple[list[ParsedLine], int]:
+    text = file_bytes.decode("utf-8-sig", errors="ignore")
+    reader = csv.reader(io.StringIO(text))
+    parsed: list[ParsedLine] = []
+
+    for line_no, row in enumerate(reader, start=1):
+        cleaned = [re.sub(r"\s+", " ", cell).strip() for cell in row]
+        if not any(cleaned):
+            continue
+
+        joined = " | ".join(cell for cell in cleaned if cell)
+        lowered = [cell.lower() for cell in cleaned]
+
+        if any("word" == cell for cell in lowered) and any("meaning" == cell for cell in lowered):
+            continue
+        if cleaned[0].lower().startswith("hiriya school"):
+            continue
+
+        word = None
+        meaning = None
+
+        if len(cleaned) >= 3:
+            word = cleaned[1]
+            meaning = cleaned[2]
+        elif len(cleaned) == 2:
+            word = cleaned[0]
+            meaning = cleaned[1]
+
+        if word:
+            word = clean_word(word)
+        if meaning:
+            meaning = meaning.strip()
+
+        confidence = 0.99 if word and meaning else 0.1
+        parsed.append(
+            ParsedLine(
+                line_no=line_no,
+                raw_line=joined,
+                word=word or None,
+                meaning=meaning or None,
+                confidence=confidence,
+            )
+        )
+
+    return parsed, 1

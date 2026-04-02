@@ -1,20 +1,28 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import api from "../lib/api";
+
+const EMPTY_WORD = { word: "", meaning: "", difficulty: "medium" };
 
 export default function AdminPage() {
   const [dashboard, setDashboard] = useState(null);
   const [batches, setBatches] = useState([]);
   const [batchId, setBatchId] = useState("");
   const [items, setItems] = useState([]);
+  const [itemFilter, setItemFilter] = useState("all");
   const [words, setWords] = useState([]);
+  const [wordSearch, setWordSearch] = useState("");
+  const [newWord, setNewWord] = useState(EMPTY_WORD);
   const [error, setError] = useState("");
-  const [newWord, setNewWord] = useState({ word: "", meaning: "", difficulty: "medium" });
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    loadDashboard();
-    loadBatches();
-    loadWords();
+    bootstrap();
   }, []);
+
+  async function bootstrap() {
+    await Promise.all([loadDashboard(), loadBatches(), loadWords("")]);
+  }
 
   async function loadDashboard() {
     const { data } = await api.get("/api/admin/dashboard");
@@ -27,32 +35,61 @@ export default function AdminPage() {
   }
 
   async function loadItems(id) {
-    if (!id) return;
+    if (!id) {
+      setItems([]);
+      return;
+    }
     const { data } = await api.get(`/api/admin/imports/${id}/items`);
     setItems(data);
   }
 
-  async function loadWords() {
-    const { data } = await api.get("/api/admin/words");
+  async function loadWords(search = "") {
+    const query = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+    const { data } = await api.get(`/api/admin/words${query}`);
     setWords(data);
   }
 
-  async function uploadPdf(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  async function uploadImport(event) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+
+    setBusy(true);
     setError("");
+    setMessage("");
+
     const formData = new FormData();
     formData.append("file", file);
+
     try {
       const { data } = await api.post("/api/admin/imports/upload", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       setBatchId(String(data.batch_id));
-      await loadBatches();
-      await loadItems(data.batch_id);
-      await loadDashboard();
+      setMessage(`Imported ${data.line_count} lines from ${data.filename}. Review and commit the approved rows.`);
+      await Promise.all([loadBatches(), loadItems(data.batch_id), loadDashboard()]);
     } catch (err) {
       setError(err?.response?.data?.detail || "Upload failed");
+    } finally {
+      event.target.value = "";
+      setBusy(false);
+    }
+  }
+
+  async function seedFromBundledCsv() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { data } = await api.post("/api/admin/imports/seed-default");
+      setBatchId(String(data.batch_id));
+      setMessage(`Seeded review batch from ${data.filename}.`);
+      await Promise.all([loadBatches(), loadItems(data.batch_id), loadDashboard()]);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Failed to load bundled CSV");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -64,122 +101,285 @@ export default function AdminPage() {
     });
   }
 
+  async function saveAllVisibleItems() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await Promise.all(filteredItems.map((item) => saveItem(item)));
+      setMessage("Saved the current review edits.");
+      await Promise.all([loadItems(batchId), loadDashboard()]);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Failed to save review changes");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function commitBatch() {
-    if (!batchId) return;
-    await Promise.all(items.map((item) => saveItem(item)));
-    await api.post(`/api/admin/imports/${batchId}/commit`);
-    await loadWords();
-    await loadItems(batchId);
-    await loadDashboard();
+    if (!batchId) {
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await Promise.all(items.map((item) => saveItem(item)));
+      const { data } = await api.post(`/api/admin/imports/${batchId}/commit`);
+      setMessage(`Committed ${data.imported} approved rows into the word bank.`);
+      await Promise.all([loadWords(wordSearch), loadItems(batchId), loadDashboard()]);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Failed to commit batch");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function createWord() {
-    await api.post("/api/admin/words", newWord);
-    setNewWord({ word: "", meaning: "", difficulty: "medium" });
-    await loadWords();
-    await loadDashboard();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api.post("/api/admin/words", newWord);
+      setNewWord(EMPTY_WORD);
+      setMessage("Added a new word to the bank.");
+      await Promise.all([loadWords(wordSearch), loadDashboard()]);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Failed to add word");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function updateWord(word) {
-    await api.put(`/api/admin/words/${word.id}`, {
-      word: word.word,
-      meaning: word.meaning,
-      difficulty: word.difficulty,
-      is_active: word.is_active,
-    });
-    await loadWords();
-    await loadDashboard();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api.put(`/api/admin/words/${word.id}`, {
+        word: word.word,
+        meaning: word.meaning,
+        difficulty: word.difficulty,
+        is_active: word.is_active,
+      });
+      setMessage(`Saved changes for "${word.word}".`);
+      await Promise.all([loadWords(wordSearch), loadDashboard()]);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Failed to update word");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function patchItem(id, key, value) {
-    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, [key]: value } : it)));
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, [key]: value } : item)));
   }
 
   function patchWord(id, key, value) {
-    setWords((prev) => prev.map((it) => (it.id === id ? { ...it, [key]: value } : it)));
+    setWords((prev) => prev.map((word) => (word.id === id ? { ...word, [key]: value } : word)));
   }
 
+  const filteredItems = useMemo(() => {
+    if (itemFilter === "all") {
+      return items;
+    }
+    return items.filter((item) => item.status === itemFilter);
+  }, [items, itemFilter]);
+
   return (
-    <div className="page-grid">
-      <section className="panel">
-        <h2>Admin Dashboard</h2>
-        {!dashboard && <p className="muted">Loading dashboard...</p>}
-        {dashboard && (
-          <>
-            <p>Total Words: <strong>{dashboard.total_words}</strong></p>
-            <p>Import Batches: <strong>{dashboard.total_import_batches}</strong></p>
-            <p>Pending Review Lines: <strong>{dashboard.pending_items}</strong></p>
-            <p>Quiz Attempts: <strong>{dashboard.total_attempts}</strong></p>
-            <p>Average Score: <strong>{dashboard.average_score}%</strong></p>
-          </>
-        )}
-      </section>
-      <section className="panel">
-        <h2>PDF Upload & Parsing</h2>
-        <input type="file" accept="application/pdf" onChange={uploadPdf} />
-        <label>
-          Import Batch
-          <select value={batchId} onChange={(e) => { setBatchId(e.target.value); loadItems(e.target.value); }}>
-            <option value="">Select batch</option>
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>#{b.id} {b.filename}</option>
-            ))}
-          </select>
-        </label>
-        {error && <p className="error">{error}</p>}
+    <div className="page-stack">
+      <section className="hero-panel">
+        <div>
+          <p className="eyebrow">Admin control center</p>
+          <h2>Review imports, tune the word bank, and watch quiz activity.</h2>
+          <p className="muted">
+            The bundled CSV can seed the database automatically on first boot, and you can also upload fresh CSV or PDF files for review.
+          </p>
+        </div>
+        <div className="hero-actions">
+          <button disabled={busy} onClick={seedFromBundledCsv}>Load Bundled CSV Review Batch</button>
+        </div>
       </section>
 
-      <section className="panel full-width">
-        <h2>Admin Review Screen</h2>
-        <p className="muted">Review parser output, fix mistakes, then commit approved rows to the word bank.</p>
+      {(error || message) && (
+        <section className="status-strip">
+          {error && <p className="error">{error}</p>}
+          {message && <p className="success">{message}</p>}
+        </section>
+      )}
+
+      <section className="stats-grid">
+        <article className="stat-card">
+          <span>Words in bank</span>
+          <strong>{dashboard?.total_words ?? "..."}</strong>
+        </article>
+        <article className="stat-card">
+          <span>Import batches</span>
+          <strong>{dashboard?.total_import_batches ?? "..."}</strong>
+        </article>
+        <article className="stat-card">
+          <span>Pending review rows</span>
+          <strong>{dashboard?.pending_items ?? "..."}</strong>
+        </article>
+        <article className="stat-card">
+          <span>Quiz attempts</span>
+          <strong>{dashboard?.total_attempts ?? "..."}</strong>
+        </article>
+        <article className="stat-card">
+          <span>Average score</span>
+          <strong>{dashboard ? `${dashboard.average_score}%` : "..."}</strong>
+        </article>
+      </section>
+
+      <div className="page-grid two-one">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">Imports</p>
+              <h3>Upload CSV or PDF</h3>
+            </div>
+          </div>
+          <div className="field-grid">
+            <label>
+              File upload
+              <input type="file" accept=".csv,application/pdf" onChange={uploadImport} disabled={busy} />
+            </label>
+            <label>
+              Review batch
+              <select
+                value={batchId}
+                onChange={(event) => {
+                  setBatchId(event.target.value);
+                  loadItems(event.target.value);
+                }}
+              >
+                <option value="">Select batch</option>
+                {batches.map((batch) => (
+                  <option key={batch.id} value={batch.id}>
+                    #{batch.id} {batch.filename}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="muted">CSV files are ideal for the supplied word list. PDF uploads are parsed into editable review rows.</p>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">Recent activity</p>
+              <h3>Latest quiz attempts</h3>
+            </div>
+          </div>
+          {!dashboard?.recent_attempts?.length && <p className="muted">No quiz attempts yet.</p>}
+          <div className="mini-list">
+            {dashboard?.recent_attempts?.map((attempt) => (
+              <div key={attempt.id} className="mini-card">
+                <strong>{attempt.student_name}</strong>
+                <span>{attempt.mode} / {attempt.difficulty}</span>
+                <span>{attempt.score_percent}%</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <p className="eyebrow">Review queue</p>
+            <h3>Correct parser output before committing it</h3>
+          </div>
+          <div className="inline-actions">
+            <select value={itemFilter} onChange={(event) => setItemFilter(event.target.value)}>
+              <option value="all">All statuses</option>
+              <option value="pending">Pending only</option>
+              <option value="approved">Approved only</option>
+              <option value="rejected">Rejected only</option>
+            </select>
+            <button disabled={!batchId || busy} onClick={saveAllVisibleItems}>Save Visible Rows</button>
+            <button disabled={!batchId || busy} onClick={commitBatch}>Commit Approved Rows</button>
+          </div>
+        </div>
+
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Line</th>
-                <th>Raw</th>
-                <th>Word</th>
-                <th>Meaning</th>
-                <th>Conf.</th>
+                <th>Raw text</th>
+                <th>Parsed word</th>
+                <th>Parsed meaning</th>
+                <th>Confidence</th>
                 <th>Status</th>
                 <th>Save</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
+              {filteredItems.map((item) => (
                 <tr key={item.id}>
                   <td>{item.line_no}</td>
-                  <td>{item.raw_line}</td>
-                  <td><input value={item.parsed_word || ""} onChange={(e) => patchItem(item.id, "parsed_word", e.target.value)} /></td>
-                  <td><input value={item.parsed_meaning || ""} onChange={(e) => patchItem(item.id, "parsed_meaning", e.target.value)} /></td>
+                  <td className="raw-cell">{item.raw_line}</td>
+                  <td>
+                    <input value={item.parsed_word || ""} onChange={(event) => patchItem(item.id, "parsed_word", event.target.value)} />
+                  </td>
+                  <td>
+                    <textarea
+                      rows="3"
+                      value={item.parsed_meaning || ""}
+                      onChange={(event) => patchItem(item.id, "parsed_meaning", event.target.value)}
+                    />
+                  </td>
                   <td>{item.confidence.toFixed(2)}</td>
                   <td>
-                    <select value={item.status} onChange={(e) => patchItem(item.id, "status", e.target.value)}>
+                    <select value={item.status} onChange={(event) => patchItem(item.id, "status", event.target.value)}>
                       <option value="pending">pending</option>
                       <option value="approved">approved</option>
                       <option value="rejected">rejected</option>
                     </select>
                   </td>
-                  <td><button onClick={() => saveItem(item)}>Save</button></td>
+                  <td>
+                    <button disabled={busy} onClick={() => saveItem(item)}>Save</button>
+                  </td>
                 </tr>
               ))}
+              {filteredItems.length === 0 && (
+                <tr>
+                  <td colSpan="7" className="empty-cell">Choose a batch to start reviewing import rows.</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
-        <button onClick={commitBatch} disabled={!batchId}>Commit Approved Rows to Word Bank</button>
       </section>
 
-      <section className="panel full-width">
-        <h2>Word Management</h2>
-        <div className="field-grid">
-          <input placeholder="word" value={newWord.word} onChange={(e) => setNewWord({ ...newWord, word: e.target.value })} />
-          <input placeholder="meaning" value={newWord.meaning} onChange={(e) => setNewWord({ ...newWord, meaning: e.target.value })} />
-          <select value={newWord.difficulty} onChange={(e) => setNewWord({ ...newWord, difficulty: e.target.value })}>
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <p className="eyebrow">Word bank</p>
+            <h3>Create, search, and edit words</h3>
+          </div>
+          <div className="inline-actions">
+            <input
+              placeholder="Search words or meanings"
+              value={wordSearch}
+              onChange={(event) => setWordSearch(event.target.value)}
+            />
+            <button disabled={busy} onClick={() => loadWords(wordSearch)}>Search</button>
+          </div>
+        </div>
+
+        <div className="field-grid four-up">
+          <input placeholder="Word" value={newWord.word} onChange={(event) => setNewWord({ ...newWord, word: event.target.value })} />
+          <input placeholder="Meaning" value={newWord.meaning} onChange={(event) => setNewWord({ ...newWord, meaning: event.target.value })} />
+          <select value={newWord.difficulty} onChange={(event) => setNewWord({ ...newWord, difficulty: event.target.value })}>
             <option value="easy">easy</option>
             <option value="medium">medium</option>
             <option value="hard">hard</option>
           </select>
-          <button onClick={createWord}>Add Word</button>
+          <button disabled={busy} onClick={createWord}>Add Word</button>
         </div>
 
         <div className="table-wrap">
@@ -190,29 +390,42 @@ export default function AdminPage() {
                 <th>Word</th>
                 <th>Meaning</th>
                 <th>Difficulty</th>
+                <th>Source</th>
                 <th>Active</th>
-                <th>Update</th>
+                <th>Save</th>
               </tr>
             </thead>
             <tbody>
-              {words.map((w) => (
-                <tr key={w.id}>
-                  <td>{w.id}</td>
-                  <td><input value={w.word} onChange={(e) => patchWord(w.id, "word", e.target.value)} /></td>
-                  <td><input value={w.meaning} onChange={(e) => patchWord(w.id, "meaning", e.target.value)} /></td>
+              {words.map((word) => (
+                <tr key={word.id}>
+                  <td>{word.id}</td>
                   <td>
-                    <select value={w.difficulty} onChange={(e) => patchWord(w.id, "difficulty", e.target.value)}>
+                    <input value={word.word} onChange={(event) => patchWord(word.id, "word", event.target.value)} />
+                  </td>
+                  <td>
+                    <textarea rows="3" value={word.meaning} onChange={(event) => patchWord(word.id, "meaning", event.target.value)} />
+                  </td>
+                  <td>
+                    <select value={word.difficulty} onChange={(event) => patchWord(word.id, "difficulty", event.target.value)}>
                       <option value="easy">easy</option>
                       <option value="medium">medium</option>
                       <option value="hard">hard</option>
                     </select>
                   </td>
+                  <td>{word.source_doc || "manual"}</td>
                   <td>
-                    <input type="checkbox" checked={w.is_active} onChange={(e) => patchWord(w.id, "is_active", e.target.checked)} />
+                    <input type="checkbox" checked={word.is_active} onChange={(event) => patchWord(word.id, "is_active", event.target.checked)} />
                   </td>
-                  <td><button onClick={() => updateWord(w)}>Save</button></td>
+                  <td>
+                    <button disabled={busy} onClick={() => updateWord(word)}>Save</button>
+                  </td>
                 </tr>
               ))}
+              {words.length === 0 && (
+                <tr>
+                  <td colSpan="7" className="empty-cell">No words match the current filter.</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

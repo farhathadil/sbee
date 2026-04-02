@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./backend/data:/app/data
+      - ./Spelling_Bee_2026_Grade7_8.csv:/app/seed/Spelling_Bee_2026_Grade7_8.csv:ro
     ports:
       - "8000:8000"
 

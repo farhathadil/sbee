@@ -52,6 +52,7 @@ def submit_quiz(payload: QuizSubmitRequest, db: Session = Depends(get_db)):
 
     correct = 0
     answer_models: list[QuizAnswer] = []
+    review: list[dict] = []
 
     for answer in payload.answers:
         word = db.get(Word, answer.word_id)
@@ -62,6 +63,19 @@ def submit_quiz(payload: QuizSubmitRequest, db: Session = Depends(get_db)):
         is_correct = check_answer(answer.exercise_type, correct_answer, answer.user_answer)
         if is_correct:
             correct += 1
+
+        review.append(
+            {
+                "word_id": word.id,
+                "word": word.word,
+                "meaning": word.meaning,
+                "exercise_type": answer.exercise_type,
+                "prompt": answer.prompt,
+                "user_answer": answer.user_answer,
+                "correct_answer": correct_answer,
+                "is_correct": is_correct,
+            }
+        )
 
         answer_models.append(
             QuizAnswer(
@@ -119,6 +133,7 @@ def submit_quiz(payload: QuizSubmitRequest, db: Session = Depends(get_db)):
         total_questions=total,
         correct_answers=correct,
         score_percent=score,
+        review=review,
     )
 
 
@@ -136,8 +151,11 @@ def student_progress(student_name: str, db: Session = Depends(get_db)):
             StudentWordStat.word_id,
             StudentWordStat.attempts,
             StudentWordStat.correct,
+            Word.word,
+            Word.meaning,
             (StudentWordStat.correct * 1.0 / func.nullif(StudentWordStat.attempts, 0)).label("accuracy"),
         )
+        .join(Word, Word.id == StudentWordStat.word_id)
         .where(StudentWordStat.student_name == student_name)
         .order_by(func.coalesce((StudentWordStat.correct * 1.0 / func.nullif(StudentWordStat.attempts, 0)), 0).asc())
         .limit(15)
@@ -146,6 +164,8 @@ def student_progress(student_name: str, db: Session = Depends(get_db)):
     weak_words = [
         {
             "word_id": row.word_id,
+            "word": row.word,
+            "meaning": row.meaning,
             "attempts": row.attempts,
             "correct": row.correct,
             "accuracy": round(float(row.accuracy or 0), 2),
@@ -161,6 +181,9 @@ def student_progress(student_name: str, db: Session = Depends(get_db)):
             "difficulty": a.difficulty,
             "score_percent": a.score_percent,
             "total_questions": a.total_questions,
+            "correct_answers": a.correct_answers,
+            "duration_seconds": a.duration_seconds,
+            "timed_seconds": a.timed_seconds,
             "completed_at": a.completed_at,
         }
         for a in attempts

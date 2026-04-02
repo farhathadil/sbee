@@ -4,13 +4,57 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from .api.admin import router as admin_router
 from .api.quiz import router as quiz_router
-from .db import Base, engine
+from .db import Base, SessionLocal, engine
+from .models import Word
+from .services.parser import parse_csv
 
 os.makedirs("data", exist_ok=True)
 Base.metadata.create_all(bind=engine)
+
+
+def normalize_word(value: str) -> str:
+    return " ".join(value.strip().lower().split())
+
+
+def seed_default_csv() -> None:
+    default_seed_path = os.getenv("DEFAULT_SEED_CSV", "/app/seed/Spelling_Bee_2026_Grade7_8.csv")
+    if not os.path.exists(default_seed_path):
+        return
+
+    db = SessionLocal()
+    try:
+        has_words = db.scalar(select(Word.id).limit(1))
+        if has_words:
+            return
+
+        with open(default_seed_path, "rb") as handle:
+            rows, _ = parse_csv(handle.read())
+
+        for row in rows:
+            if not row.word or not row.meaning:
+                continue
+
+            db.add(
+                Word(
+                    word=row.word.strip(),
+                    normalized_word=normalize_word(row.word),
+                    meaning=row.meaning.strip(),
+                    difficulty="medium",
+                    source_doc=os.path.basename(default_seed_path),
+                    is_active=True,
+                )
+            )
+
+        db.commit()
+    finally:
+        db.close()
+
+
+seed_default_csv()
 
 app = FastAPI(title="Spelling Bee Practice API", version="1.0.0")
 

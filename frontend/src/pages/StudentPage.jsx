@@ -24,10 +24,14 @@ export default function StudentPage() {
   const quizActive = questions.length > 0 && !result;
 
   useEffect(() => {
-    if (!quizActive || !timer || timer <= 0) {
+    if (!quizActive || timer === null || timer <= 0) {
       return;
     }
-    const id = setInterval(() => setTimer((prev) => (prev ? prev - 1 : 0)), 1000);
+
+    const id = setInterval(() => {
+      setTimer((previous) => (previous > 0 ? previous - 1 : 0));
+    }, 1000);
+
     return () => clearInterval(id);
   }, [quizActive, timer]);
 
@@ -35,14 +39,23 @@ export default function StudentPage() {
     if (quizActive && timer === 0) {
       handleSubmit();
     }
-  }, [timer]);
+  }, [quizActive, timer]);
 
-  const answeredCount = useMemo(() => Object.values(answers).filter((v) => (v || "").trim() !== "").length, [answers]);
+  const answeredCount = useMemo(
+    () => Object.values(answers).filter((value) => (value || "").trim() !== "").length,
+    [answers]
+  );
 
-  async function loadProgress(student) {
-    if (!student) return;
+  const accuracyTone = progress?.overall_accuracy ?? 0;
+
+  async function loadProgress(studentName) {
+    if (!studentName) {
+      setProgress(null);
+      return;
+    }
+
     try {
-      const { data } = await api.get(`/api/students/${encodeURIComponent(student)}/progress`);
+      const { data } = await api.get(`/api/students/${encodeURIComponent(studentName)}/progress`);
       setProgress(data);
     } catch {
       setProgress(null);
@@ -50,9 +63,10 @@ export default function StudentPage() {
   }
 
   async function startQuiz() {
-    setError("");
     setLoading(true);
+    setError("");
     setResult(null);
+
     try {
       const payload = {
         ...config,
@@ -62,9 +76,9 @@ export default function StudentPage() {
       const { data } = await api.post("/api/quiz/generate", payload);
       setQuestions(data.questions);
       setAnswers({});
-      setTimer(data.timed_seconds || null);
+      setTimer(data.timed_seconds ?? null);
       setStartedAt(Date.now());
-      await loadProgress(config.student_name);
+      await loadProgress(config.student_name.trim());
     } catch (err) {
       setError(err?.response?.data?.detail || "Failed to start quiz");
     } finally {
@@ -73,27 +87,31 @@ export default function StudentPage() {
   }
 
   async function handleSubmit() {
-    if (!questions.length) return;
+    if (!questions.length) {
+      return;
+    }
+
     setLoading(true);
     setError("");
+
     try {
-      const duration_seconds = startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0;
+      const durationSeconds = startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0;
       const payload = {
-        student_name: config.student_name,
+        student_name: config.student_name.trim(),
         mode: config.mode,
         difficulty: config.difficulty,
         timed_seconds: config.timed_seconds ? Number(config.timed_seconds) : null,
-        duration_seconds,
-        answers: questions.map((q) => ({
-          word_id: q.word_id,
-          exercise_type: q.exercise_type,
-          prompt: q.prompt,
-          user_answer: answers[q.index] || "",
+        duration_seconds: durationSeconds,
+        answers: questions.map((question) => ({
+          word_id: question.word_id,
+          exercise_type: question.exercise_type,
+          prompt: question.prompt,
+          user_answer: answers[question.index] || "",
         })),
       };
       const { data } = await api.post("/api/quiz/submit", payload);
       setResult(data);
-      await loadProgress(config.student_name);
+      await loadProgress(config.student_name.trim());
     } catch (err) {
       setError(err?.response?.data?.detail || "Failed to submit quiz");
     } finally {
@@ -102,115 +120,241 @@ export default function StudentPage() {
   }
 
   function updateAnswer(index, value) {
-    setAnswers((prev) => ({ ...prev, [index]: value }));
+    setAnswers((previous) => ({ ...previous, [index]: value }));
+  }
+
+  function resetSession() {
+    setQuestions([]);
+    setAnswers({});
+    setResult(null);
+    setTimer(null);
+    setStartedAt(null);
+    setError("");
   }
 
   return (
-    <div className="page-grid">
-      <section className="panel">
-        <h2>Quiz Setup</h2>
-        <div className="field-grid">
-          <label>
-            Student Name
-            <input value={config.student_name} onChange={(e) => setConfig({ ...config, student_name: e.target.value })} />
-          </label>
-          <label>
-            Mode
-            <select value={config.mode} onChange={(e) => setConfig({ ...config, mode: e.target.value })}>
-              <option value="match">Match Meaning</option>
-              <option value="jumbled">Jumbled Word</option>
-              <option value="missing">Missing Letters</option>
-              <option value="meaning">Write Meaning</option>
-              <option value="mixed">Random Mixed</option>
-            </select>
-          </label>
-          <label>
-            Difficulty
-            <select value={config.difficulty} onChange={(e) => setConfig({ ...config, difficulty: e.target.value })}>
-              <option value="any">Any</option>
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-          </label>
-          <label>
-            Questions
-            <input type="number" min="1" max="50" value={config.count} onChange={(e) => setConfig({ ...config, count: e.target.value })} />
-          </label>
-          <label>
-            Timed Test (seconds)
-            <input type="number" min="10" max="3600" value={config.timed_seconds} onChange={(e) => setConfig({ ...config, timed_seconds: e.target.value })} />
-          </label>
-          <label className="checkbox">
-            <input type="checkbox" checked={config.weak_only} onChange={(e) => setConfig({ ...config, weak_only: e.target.checked })} />
-            Weak Word Review Only
-          </label>
+    <div className="page-stack">
+      <section className="hero-panel">
+        <div>
+          <p className="eyebrow">Student practice arena</p>
+          <h2>Train with mixed quizzes, timed tests, and focused weak-word review.</h2>
+          <p className="muted">
+            Choose one exercise type or mix them together across matching, jumbled spelling, missing letters, and meaning recall.
+          </p>
         </div>
-        <button disabled={loading || !config.student_name.trim()} onClick={startQuiz}>Start Quiz</button>
-        {error && <p className="error">{error}</p>}
+        <div className="hero-badge">
+          <span>Progress</span>
+          <strong>{progress ? `${progress.overall_accuracy}%` : "Ready"}</strong>
+        </div>
       </section>
 
-      <section className="panel">
-        <h2>Quiz</h2>
-        {quizActive && (
-          <p className="muted">
-            Answered {answeredCount}/{questions.length} {timer !== null && `| Time Left: ${timer}s`}
-          </p>
-        )}
-        {questions.map((q) => (
-          <div key={q.index} className="question">
-            <p>
-              <strong>Q{q.index}.</strong> {q.prompt}
-            </p>
-            {q.exercise_type === "match" ? (
-              <select value={answers[q.index] || ""} onChange={(e) => updateAnswer(q.index, e.target.value)}>
-                <option value="">Select meaning</option>
-                {q.options.map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
-                ))}
-              </select>
-            ) : (
-              <input
-                value={answers[q.index] || ""}
-                onChange={(e) => updateAnswer(q.index, e.target.value)}
-                placeholder={q.answer_hint || "Type your answer"}
-              />
-            )}
+      {error && (
+        <section className="status-strip">
+          <p className="error">{error}</p>
+        </section>
+      )}
+
+      <div className="page-grid two-one">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">Quiz setup</p>
+              <h3>Build a practice session</h3>
+            </div>
           </div>
-        ))}
+          <div className="field-grid">
+            <label>
+              Student name
+              <input
+                value={config.student_name}
+                onChange={(event) => setConfig({ ...config, student_name: event.target.value })}
+                placeholder="Enter student name"
+              />
+            </label>
+            <label>
+              Quiz mode
+              <select value={config.mode} onChange={(event) => setConfig({ ...config, mode: event.target.value })}>
+                <option value="match">Match words with meanings</option>
+                <option value="jumbled">Rearrange jumbled words</option>
+                <option value="missing">Fill in missing letters</option>
+                <option value="meaning">Write the meaning</option>
+                <option value="mixed">Random mixed quiz</option>
+              </select>
+            </label>
+            <label>
+              Difficulty
+              <select value={config.difficulty} onChange={(event) => setConfig({ ...config, difficulty: event.target.value })}>
+                <option value="any">Any</option>
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+            <label>
+              Number of questions
+              <input
+                type="number"
+                min="1"
+                max="50"
+                value={config.count}
+                onChange={(event) => setConfig({ ...config, count: event.target.value })}
+              />
+            </label>
+            <label>
+              Timed test in seconds
+              <input
+                type="number"
+                min="10"
+                max="3600"
+                value={config.timed_seconds}
+                onChange={(event) => setConfig({ ...config, timed_seconds: event.target.value })}
+              />
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={config.weak_only}
+                onChange={(event) => setConfig({ ...config, weak_only: event.target.checked })}
+              />
+              Weak-word review only
+            </label>
+          </div>
+          <div className="inline-actions">
+            <button disabled={loading || !config.student_name.trim()} onClick={startQuiz}>Start quiz</button>
+            <button className="secondary" disabled={loading} onClick={resetSession}>Reset</button>
+          </div>
+        </section>
+
+        <section className="panel progress-card">
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">Snapshot</p>
+              <h3>Current performance</h3>
+            </div>
+          </div>
+          <div className="progress-ring" data-tone={accuracyTone >= 75 ? "strong" : accuracyTone >= 50 ? "steady" : "starter"}>
+            <strong>{progress ? `${progress.overall_accuracy}%` : "--"}</strong>
+            <span>overall accuracy</span>
+          </div>
+          <p className="muted">
+            {progress ? `${progress.attempts} recorded attempts for ${progress.student_name}.` : "Start a quiz to begin tracking history and weak words."}
+          </p>
+        </section>
+      </div>
+
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <p className="eyebrow">Live quiz</p>
+            <h3>Answer the current session</h3>
+          </div>
+          {quizActive && (
+            <div className="quiz-summary">
+              <span>{answeredCount}/{questions.length} answered</span>
+              {timer !== null && <strong>{timer}s left</strong>}
+            </div>
+          )}
+        </div>
+
+        {!questions.length && <p className="muted">Generate a quiz to begin.</p>}
+
+        <div className="question-grid">
+          {questions.map((question) => (
+            <article key={question.index} className="question-card">
+              <div className="question-meta">
+                <span>Q{question.index}</span>
+                <strong>{question.exercise_type}</strong>
+              </div>
+              <p>{question.prompt}</p>
+              {question.exercise_type === "match" ? (
+                <select value={answers[question.index] || ""} onChange={(event) => updateAnswer(question.index, event.target.value)}>
+                  <option value="">Select meaning</option>
+                  {question.options.map((option) => (
+                    <option key={option} value={option}>{option}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  value={answers[question.index] || ""}
+                  onChange={(event) => updateAnswer(question.index, event.target.value)}
+                  placeholder={question.answer_hint || "Type your answer"}
+                />
+              )}
+            </article>
+          ))}
+        </div>
 
         {questions.length > 0 && !result && (
-          <button disabled={loading} onClick={handleSubmit}>Submit Quiz</button>
-        )}
-
-        {result && (
-          <div className="result">
-            <h3>Score: {result.score_percent}%</h3>
-            <p>{result.correct_answers} correct out of {result.total_questions}</p>
+          <div className="inline-actions">
+            <button disabled={loading} onClick={handleSubmit}>Submit quiz</button>
           </div>
         )}
       </section>
 
-      <section className="panel">
-        <h2>Progress & History</h2>
-        {!progress && <p className="muted">Start a quiz to load progress.</p>}
-        {progress && (
-          <>
-            <p>Total Attempts: <strong>{progress.attempts}</strong></p>
-            <p>Overall Accuracy: <strong>{progress.overall_accuracy}%</strong></p>
-            <h3>Weak Words</h3>
-            {progress.weak_words.length === 0 && <p className="muted">No weak words yet.</p>}
-            {progress.weak_words.map((w) => (
-              <p key={w.word_id}>Word #{w.word_id}: {Math.round(w.accuracy * 100)}% ({w.correct}/{w.attempts})</p>
+      {result && (
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">Results</p>
+              <h3>Review what was right and what needs work</h3>
+            </div>
+            <div className="result-pill">
+              <strong>{result.score_percent}%</strong>
+              <span>{result.correct_answers}/{result.total_questions} correct</span>
+            </div>
+          </div>
+          <div className="review-grid">
+            {result.review.map((entry, index) => (
+              <article key={`${entry.word_id}-${index}`} className={`review-card ${entry.is_correct ? "correct" : "wrong"}`}>
+                <strong>{entry.word}</strong>
+                <p>{entry.prompt}</p>
+                <p><span>Your answer:</span> {entry.user_answer || "No answer"}</p>
+                <p><span>Correct answer:</span> {entry.correct_answer}</p>
+              </article>
             ))}
-            <h3>Recent Attempts</h3>
-            {progress.history.length === 0 && <p className="muted">No attempts yet.</p>}
-            {progress.history.map((h) => (
-              <p key={h.attempt_id}>#{h.attempt_id} | {h.mode}/{h.difficulty} | {h.score_percent}%</p>
+          </div>
+        </section>
+      )}
+
+      <div className="page-grid two-one">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">Weak-word review</p>
+              <h3>Focus on the words that need another pass</h3>
+            </div>
+          </div>
+          {!progress?.weak_words?.length && <p className="muted">No weak words yet. Keep practicing and this list will adapt.</p>}
+          <div className="stack-list">
+            {progress?.weak_words?.map((word) => (
+              <div key={word.word_id} className="list-card">
+                <strong>{word.word}</strong>
+                <span>{word.meaning}</span>
+                <span>{Math.round(word.accuracy * 100)}% accuracy across {word.attempts} tries</span>
+              </div>
             ))}
-          </>
-        )}
-      </section>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <p className="eyebrow">Quiz history</p>
+              <h3>Track score progress over time</h3>
+            </div>
+          </div>
+          {!progress?.history?.length && <p className="muted">No recorded history yet.</p>}
+          <div className="stack-list">
+            {progress?.history?.map((attempt) => (
+              <div key={attempt.attempt_id} className="list-card">
+                <strong>{attempt.score_percent}% score</strong>
+                <span>{attempt.mode} / {attempt.difficulty}</span>
+                <span>{attempt.correct_answers}/{attempt.total_questions} correct in {attempt.duration_seconds}s</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

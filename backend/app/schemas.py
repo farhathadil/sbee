@@ -29,6 +29,7 @@ class WordOut(BaseModel):
     meaning: str
     difficulty: str
     is_active: bool
+    source_doc: str | None = None
 
     class Config:
         from_attributes = True
@@ -87,6 +88,7 @@ class QuizSubmitResponse(BaseModel):
     total_questions: int
     correct_answers: int
     score_percent: float
+    review: list[dict]
 
 
 class ProgressResponse(BaseModel):
