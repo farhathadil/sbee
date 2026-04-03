@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import api from "../lib/api";
 
 const DEFAULT_CONFIG = {
-  student_name: "",
   mode: "mixed",
   difficulty: "any",
   count: 10,
@@ -10,7 +9,7 @@ const DEFAULT_CONFIG = {
   weak_only: false,
 };
 
-export default function StudentPage() {
+export default function StudentPage({ currentUser }) {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
@@ -48,6 +47,10 @@ export default function StudentPage() {
 
   const accuracyTone = progress?.overall_accuracy ?? 0;
 
+  useEffect(() => {
+    loadProgress(currentUser.username);
+  }, [currentUser.username]);
+
   async function loadProgress(studentName) {
     if (!studentName) {
       setProgress(null);
@@ -70,6 +73,7 @@ export default function StudentPage() {
     try {
       const payload = {
         ...config,
+        student_name: currentUser.username,
         count: Number(config.count),
         timed_seconds: Number(config.timed_seconds) || null,
       };
@@ -78,7 +82,7 @@ export default function StudentPage() {
       setAnswers({});
       setTimer(data.timed_seconds ?? null);
       setStartedAt(Date.now());
-      await loadProgress(config.student_name.trim());
+      await loadProgress(currentUser.username);
     } catch (err) {
       setError(err?.response?.data?.detail || "Failed to start quiz");
     } finally {
@@ -97,7 +101,7 @@ export default function StudentPage() {
     try {
       const durationSeconds = startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0;
       const payload = {
-        student_name: config.student_name.trim(),
+        student_name: currentUser.username,
         mode: config.mode,
         difficulty: config.difficulty,
         timed_seconds: config.timed_seconds ? Number(config.timed_seconds) : null,
@@ -111,7 +115,7 @@ export default function StudentPage() {
       };
       const { data } = await api.post("/api/quiz/submit", payload);
       setResult(data);
-      await loadProgress(config.student_name.trim());
+      await loadProgress(currentUser.username);
     } catch (err) {
       setError(err?.response?.data?.detail || "Failed to submit quiz");
     } finally {
@@ -163,14 +167,11 @@ export default function StudentPage() {
             </div>
           </div>
           <div className="field-grid">
-            <label>
-              Student name
-              <input
-                value={config.student_name}
-                onChange={(event) => setConfig({ ...config, student_name: event.target.value })}
-                placeholder="Enter student name"
-              />
-            </label>
+            <div className="account-panel">
+              <span className="eyebrow">Logged in student</span>
+              <strong>{currentUser.username}</strong>
+              <p className="muted">Quiz history and weak-word tracking are tied to this account.</p>
+            </div>
             <label>
               Quiz mode
               <select value={config.mode} onChange={(event) => setConfig({ ...config, mode: event.target.value })}>
@@ -220,7 +221,7 @@ export default function StudentPage() {
             </label>
           </div>
           <div className="inline-actions">
-            <button disabled={loading || !config.student_name.trim()} onClick={startQuiz}>Start quiz</button>
+            <button disabled={loading} onClick={startQuiz}>Start quiz</button>
             <button className="secondary" disabled={loading} onClick={resetSession}>Reset</button>
           </div>
         </section>

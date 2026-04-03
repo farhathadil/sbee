@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import ImportBatch, ImportItem, QuizAttempt, Word
 from ..schemas import ImportItemUpdate, WordCreate, WordOut, WordUpdate
+from ..security import require_admin
 from ..services.parser import parse_csv, parse_pdf
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -55,7 +56,7 @@ def create_import_batch(filename: str, parsed_lines, page_count: int, db: Sessio
 
 
 @router.post("/imports/upload")
-async def upload_import_file(file: UploadFile = File(...), db: Session = Depends(get_db)):
+async def upload_import_file(file: UploadFile = File(...), _user=Depends(require_admin), db: Session = Depends(get_db)):
     filename = file.filename or "upload"
     payload = await file.read()
     lower_name = filename.lower()
@@ -71,7 +72,7 @@ async def upload_import_file(file: UploadFile = File(...), db: Session = Depends
 
 
 @router.post("/imports/seed-default")
-def seed_default_csv(db: Session = Depends(get_db)):
+def seed_default_csv(_user=Depends(require_admin), db: Session = Depends(get_db)):
     if not os.path.exists(DEFAULT_SEED_PATH):
         raise HTTPException(status_code=404, detail=f"Seed CSV not found at {DEFAULT_SEED_PATH}")
 
@@ -82,7 +83,7 @@ def seed_default_csv(db: Session = Depends(get_db)):
 
 
 @router.get("/imports")
-def list_imports(db: Session = Depends(get_db)):
+def list_imports(_user=Depends(require_admin), db: Session = Depends(get_db)):
     batches = db.scalars(select(ImportBatch).order_by(ImportBatch.uploaded_at.desc())).all()
     return [
         {
@@ -97,7 +98,7 @@ def list_imports(db: Session = Depends(get_db)):
 
 
 @router.get("/dashboard")
-def dashboard(db: Session = Depends(get_db)):
+def dashboard(_user=Depends(require_admin), db: Session = Depends(get_db)):
     total_words = db.scalar(select(func.count()).select_from(Word)) or 0
     total_import_batches = db.scalar(select(func.count()).select_from(ImportBatch)) or 0
     pending_items = db.scalar(select(func.count()).select_from(ImportItem).where(ImportItem.status == "pending")) or 0
@@ -126,7 +127,7 @@ def dashboard(db: Session = Depends(get_db)):
 
 
 @router.get("/imports/{batch_id}/items")
-def get_import_items(batch_id: int, status: str | None = Query(default=None), db: Session = Depends(get_db)):
+def get_import_items(batch_id: int, status: str | None = Query(default=None), _user=Depends(require_admin), db: Session = Depends(get_db)):
     stmt = select(ImportItem).where(ImportItem.batch_id == batch_id).order_by(ImportItem.line_no.asc())
     if status:
         stmt = stmt.where(ImportItem.status == status)
@@ -146,7 +147,7 @@ def get_import_items(batch_id: int, status: str | None = Query(default=None), db
 
 
 @router.put("/import-items/{item_id}")
-def update_import_item(item_id: int, payload: ImportItemUpdate, db: Session = Depends(get_db)):
+def update_import_item(item_id: int, payload: ImportItemUpdate, _user=Depends(require_admin), db: Session = Depends(get_db)):
     item = db.get(ImportItem, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Import item not found")
@@ -159,7 +160,7 @@ def update_import_item(item_id: int, payload: ImportItemUpdate, db: Session = De
 
 
 @router.post("/imports/{batch_id}/commit")
-def commit_import(batch_id: int, db: Session = Depends(get_db)):
+def commit_import(batch_id: int, _user=Depends(require_admin), db: Session = Depends(get_db)):
     items = db.scalars(
         select(ImportItem).where(
             ImportItem.batch_id == batch_id,
@@ -199,7 +200,7 @@ def commit_import(batch_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/words", response_model=list[WordOut])
-def list_words(search: str | None = None, difficulty: str | None = None, db: Session = Depends(get_db)):
+def list_words(search: str | None = None, difficulty: str | None = None, _user=Depends(require_admin), db: Session = Depends(get_db)):
     stmt = select(Word).order_by(Word.word.asc())
     if search:
         term = f"%{search.strip()}%"
@@ -210,7 +211,7 @@ def list_words(search: str | None = None, difficulty: str | None = None, db: Ses
 
 
 @router.post("/words", response_model=WordOut)
-def create_word(payload: WordCreate, db: Session = Depends(get_db)):
+def create_word(payload: WordCreate, _user=Depends(require_admin), db: Session = Depends(get_db)):
     normalized = normalize_word(payload.word)
     if db.scalar(select(Word).where(Word.normalized_word == normalized)):
         raise HTTPException(status_code=409, detail="Word already exists")
@@ -229,7 +230,7 @@ def create_word(payload: WordCreate, db: Session = Depends(get_db)):
 
 
 @router.put("/words/{word_id}", response_model=WordOut)
-def update_word(word_id: int, payload: WordUpdate, db: Session = Depends(get_db)):
+def update_word(word_id: int, payload: WordUpdate, _user=Depends(require_admin), db: Session = Depends(get_db)):
     word = db.get(Word, word_id)
     if not word:
         raise HTTPException(status_code=404, detail="Word not found")

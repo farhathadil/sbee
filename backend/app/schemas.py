@@ -97,3 +97,18 @@ class ProgressResponse(BaseModel):
     overall_accuracy: float
     weak_words: list[dict]
     history: list[dict]
+
+
+class AuthLoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=50)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class AuthUserOut(BaseModel):
+    username: str
+    role: Literal["admin", "student"]
+
+
+class AuthLoginResponse(BaseModel):
+    token: str
+    user: AuthUserOut

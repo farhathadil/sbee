@@ -13,6 +13,37 @@
   --success: #dff4e8;
   --danger: #f9d8d2;
   --shadow: 0 20px 50px rgba(73, 52, 24, 0.12);
+  --input-bg: #fffdf8;
+  --topbar-bg: rgba(251, 247, 238, 0.9);
+  --nav-pill-bg: rgba(255, 255, 255, 0.75);
+  --hero-badge-bg: linear-gradient(180deg, #fff8eb, #f8ecd4);
+  --chip-bg: #fff6e7;
+  --progress-fill: var(--primary);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #10161d;
+  --bg-deep: #1a2430;
+  --panel: rgba(18, 27, 35, 0.92);
+  --panel-strong: #19232d;
+  --ink: #edf3f8;
+  --muted: #a6b7c7;
+  --line: rgba(182, 203, 222, 0.15);
+  --primary: #36b398;
+  --primary-strong: #28917b;
+  --secondary: #ff9563;
+  --secondary-soft: rgba(255, 149, 99, 0.16);
+  --success: rgba(54, 179, 152, 0.18);
+  --danger: rgba(219, 106, 106, 0.2);
+  --shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+  --input-bg: #101820;
+  --topbar-bg: rgba(12, 18, 24, 0.86);
+  --nav-pill-bg: rgba(255, 255, 255, 0.05);
+  --hero-badge-bg: linear-gradient(180deg, rgba(30, 43, 55, 0.92), rgba(17, 25, 33, 0.95));
+  --chip-bg: rgba(255, 255, 255, 0.05);
+  --progress-fill: var(--secondary);
+  color-scheme: dark;
 }
 
 * {
@@ -27,11 +58,19 @@ html {
     linear-gradient(180deg, var(--bg), #f8f4eb 48%, var(--bg-deep));
 }
 
+html[data-theme="dark"] {
+  background:
+    radial-gradient(circle at top left, rgba(255, 149, 99, 0.16), transparent 24%),
+    radial-gradient(circle at top right, rgba(54, 179, 152, 0.16), transparent 28%),
+    linear-gradient(180deg, #0d1218, var(--bg) 45%, var(--bg-deep));
+}
+
 body {
   margin: 0;
   min-height: 100vh;
   color: var(--ink);
   font-family: "Source Sans 3", "Trebuchet MS", sans-serif;
+  background: transparent;
 }
 
 a {
@@ -59,7 +98,7 @@ select,
 textarea {
   width: 100%;
   padding: 0.8rem 0.9rem;
-  background: #fffdf8;
+  background: var(--input-bg);
   color: var(--ink);
 }
 
@@ -88,7 +127,7 @@ button:disabled {
 }
 
 button.secondary {
-  background: #ebe2d0;
+  background: var(--chip-bg);
   color: var(--ink);
 }
 
@@ -109,9 +148,15 @@ button.secondary {
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem 1.5rem;
-  background: rgba(251, 247, 238, 0.9);
+  background: var(--topbar-bg);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
 }
 
 .topbar h1 {
@@ -128,8 +173,77 @@ button.secondary {
 .topbar nav a {
   padding: 0.5rem 0.8rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.75);
+  background: var(--nav-pill-bg);
   border: 1px solid var(--line);
+}
+
+.user-chip {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 18px;
+  background: var(--nav-pill-bg);
+  border: 1px solid var(--line);
+}
+
+.user-chip strong {
+  font-size: 0.95rem;
+}
+
+.user-chip span {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.35rem 0.55rem 0.35rem 0.4rem;
+  border-radius: 999px;
+  background: var(--nav-pill-bg);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.theme-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.theme-switch-track {
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--chip-bg);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+}
+
+.theme-switch-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fff2c8, #ffcb67);
+  transform: translateX(0);
+  transition: transform 120ms ease;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.18);
+}
+
+.theme-switch input:checked + .theme-switch-track .theme-switch-thumb {
+  transform: translateX(20px);
+  background: linear-gradient(180deg, #b8d8ff, #72a7ff);
+}
+
+.theme-switch-label {
+  font-size: 0.85rem;
+  font-weight: 700;
 }
 
 .content {
@@ -185,7 +299,7 @@ button.secondary {
 .hero-badge {
   min-width: 145px;
   text-align: center;
-  background: linear-gradient(180deg, #fff8eb, #f8ecd4);
+  background: var(--hero-badge-bg);
   border: 1px solid var(--line);
   border-radius: 22px;
   padding: 1rem;
@@ -207,6 +321,19 @@ button.secondary {
   display: block;
   margin-top: 0.4rem;
   font-size: 1.9rem;
+}
+
+.account-panel {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  border-radius: 18px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+}
+
+.account-panel strong {
+  font-size: 1.2rem;
 }
 
 .stats-grid {
@@ -284,7 +411,7 @@ label {
   gap: 0.75rem;
   padding: 0.65rem 0.9rem;
   border-radius: 999px;
-  background: #fff6e7;
+  background: var(--chip-bg);
   border: 1px solid var(--line);
 }
 
@@ -339,20 +466,20 @@ label {
   place-items: center;
   text-align: center;
   background:
-    radial-gradient(circle at center, #fffaf2 0 53%, transparent 54%),
-    conic-gradient(var(--primary) 0 72%, #eadfca 72% 100%);
+    radial-gradient(circle at center, var(--panel-strong) 0 53%, transparent 54%),
+    conic-gradient(var(--progress-fill) 0 72%, rgba(127, 148, 168, 0.22) 72% 100%);
 }
 
 .progress-ring[data-tone="steady"] {
   background:
-    radial-gradient(circle at center, #fffaf2 0 53%, transparent 54%),
-    conic-gradient(#c96c3a 0 58%, #eadfca 58% 100%);
+    radial-gradient(circle at center, var(--panel-strong) 0 53%, transparent 54%),
+    conic-gradient(#c96c3a 0 58%, rgba(127, 148, 168, 0.22) 58% 100%);
 }
 
 .progress-ring[data-tone="starter"] {
   background:
-    radial-gradient(circle at center, #fffaf2 0 53%, transparent 54%),
-    conic-gradient(#c48a1d 0 42%, #eadfca 42% 100%);
+    radial-gradient(circle at center, var(--panel-strong) 0 53%, transparent 54%),
+    conic-gradient(#c48a1d 0 42%, rgba(127, 148, 168, 0.22) 42% 100%);
 }
 
 .progress-ring strong {
@@ -378,7 +505,7 @@ label {
 }
 
 .question-card {
-  background: linear-gradient(180deg, #fff9ee, #fffdf9);
+  background: linear-gradient(180deg, var(--panel), var(--panel-strong));
 }
 
 .question-meta {
@@ -441,6 +568,50 @@ th {
 
 .raw-cell,
 .empty-cell {
+  color: var(--muted);
+}
+
+.login-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.login-card {
+  width: min(460px, 100%);
+  display: grid;
+  gap: 1rem;
+  padding: 1.5rem;
+  border-radius: 28px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+.login-card h2 {
+  margin: 0.2rem 0 0;
+}
+
+.login-form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.login-hint {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  border-radius: 18px;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+}
+
+.login-hint strong {
+  font-size: 0.95rem;
+}
+
+.login-hint span {
   color: var(--muted);
 }
 

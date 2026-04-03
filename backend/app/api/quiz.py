@@ -9,18 +9,20 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import QuizAnswer, QuizAttempt, StudentWordStat, Word
 from ..schemas import ProgressResponse, QuizGenerateRequest, QuizGenerateResponse, QuizQuestion, QuizSubmitRequest, QuizSubmitResponse
+from ..security import require_student_or_admin
 from ..services.quiz import build_question, check_answer, fetch_words
 
 router = APIRouter(prefix="/api", tags=["quiz"])
 
 
 @router.post("/quiz/generate", response_model=QuizGenerateResponse)
-def generate_quiz(payload: QuizGenerateRequest, db: Session = Depends(get_db)):
-    words = fetch_words(db, payload.difficulty, payload.count, payload.student_name, payload.weak_only)
+def generate_quiz(payload: QuizGenerateRequest, user=Depends(require_student_or_admin), db: Session = Depends(get_db)):
+    student_name = user.username
+    words = fetch_words(db, payload.difficulty, payload.count, student_name, payload.weak_only)
     if not words:
         raise HTTPException(status_code=404, detail="No words available for this quiz setup")
 
-    full_pool = fetch_words(db, payload.difficulty, 500, payload.student_name, False)
+    full_pool = fetch_words(db, payload.difficulty, 500, student_name, False)
     questions: list[QuizQuestion] = []
 
     for idx, word in enumerate(words, start=1):
@@ -46,7 +48,7 @@ def generate_quiz(payload: QuizGenerateRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/quiz/submit", response_model=QuizSubmitResponse)
-def submit_quiz(payload: QuizSubmitRequest, db: Session = Depends(get_db)):
+def submit_quiz(payload: QuizSubmitRequest, user=Depends(require_student_or_admin), db: Session = Depends(get_db)):
     if not payload.answers:
         raise HTTPException(status_code=400, detail="Quiz answers are required")
 
@@ -93,7 +95,7 @@ def submit_quiz(payload: QuizSubmitRequest, db: Session = Depends(get_db)):
     now = datetime.utcnow()
 
     attempt = QuizAttempt(
-        student_name=payload.student_name.strip(),
+        student_name=user.username,
         mode=payload.mode,
         difficulty=payload.difficulty,
         timed_seconds=payload.timed_seconds,
@@ -112,13 +114,13 @@ def submit_quiz(payload: QuizSubmitRequest, db: Session = Depends(get_db)):
         stat = db.scalar(
             select(StudentWordStat).where(
                 and_(
-                    StudentWordStat.student_name == payload.student_name,
+                    StudentWordStat.student_name == user.username,
                     StudentWordStat.word_id == answer.word_id,
                 )
             )
         )
         if not stat:
-            stat = StudentWordStat(student_name=payload.student_name, word_id=answer.word_id, attempts=0, correct=0)
+            stat = StudentWordStat(student_name=user.username, word_id=answer.word_id, attempts=0, correct=0)
             db.add(stat)
 
         stat.attempts += 1
@@ -138,7 +140,10 @@ def submit_quiz(payload: QuizSubmitRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/students/{student_name}/progress", response_model=ProgressResponse)
-def student_progress(student_name: str, db: Session = Depends(get_db)):
+def student_progress(student_name: str, user=Depends(require_student_or_admin), db: Session = Depends(get_db)):
+    if user.role != "admin" and student_name != user.username:
+        raise HTTPException(status_code=403, detail="You can only access your own progress")
+
     attempts = db.scalars(
         select(QuizAttempt).where(QuizAttempt.student_name == student_name).order_by(QuizAttempt.completed_at.desc()).limit(20)
     ).all()

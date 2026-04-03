@@ -7,9 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 from .api.admin import router as admin_router
+from .api.auth import router as auth_router
 from .api.quiz import router as quiz_router
 from .db import Base, SessionLocal, engine
 from .models import Word
+from .security import seed_default_users
 from .services.parser import parse_csv
 
 os.makedirs("data", exist_ok=True)
@@ -54,6 +56,15 @@ def seed_default_csv() -> None:
         db.close()
 
 
+def seed_accounts() -> None:
+    db = SessionLocal()
+    try:
+        seed_default_users(db)
+    finally:
+        db.close()
+
+
+seed_accounts()
 seed_default_csv()
 
 app = FastAPI(title="Spelling Bee Practice API", version="1.0.0")
@@ -73,4 +84,5 @@ def health():
 
 
 app.include_router(admin_router)
+app.include_router(auth_router)
 app.include_router(quiz_router)
