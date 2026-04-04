@@ -12,6 +12,7 @@ from ..models import StepSubmission, StudentStepProgress, StudentWordStat, Word
 
 EXERCISES = ["match", "jumbled", "missing", "meaning"]
 STEP_SIZE = 20
+FIRST_LETTER_REVEAL_PROBABILITY = 0.08
 
 
 def scramble_word(value: str) -> str:
@@ -38,11 +39,24 @@ def scramble_word(value: str) -> str:
 
 def missing_letters(value: str) -> str:
     if len(value) <= 3:
-        return value[0] + "_" * (len(value) - 1)
-    keep = {0, len(value) - 1}
+        hidden = list(value)
+        if value and (not value[0].isalpha() or random.random() < FIRST_LETTER_REVEAL_PROBABILITY):
+            hidden[0] = value[0]
+        elif value:
+            hidden[0] = "_"
+        for idx in range(1, len(hidden)):
+            if hidden[idx].isalpha():
+                hidden[idx] = "_"
+        return "".join(hidden)
+
+    keep = {len(value) - 1}
+    if value[0].isalpha() and random.random() < FIRST_LETTER_REVEAL_PROBABILITY:
+        keep.add(0)
     hidden = []
     for idx, ch in enumerate(value):
-        if idx in keep or not ch.isalpha() or random.random() > 0.5:
+        if idx == 0 and ch.isalpha() and idx not in keep:
+            hidden.append("_")
+        elif idx in keep or not ch.isalpha() or random.random() > 0.5:
             hidden.append(ch)
         else:
             hidden.append("_")
