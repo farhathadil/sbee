@@ -15,13 +15,23 @@ STEP_SIZE = 20
 
 
 def scramble_word(value: str) -> str:
-    chars = list(value)
+    lowered = value.lower()
+    parts = lowered.split()
+    if len(parts) > 1:
+        for _ in range(12):
+            random.shuffle(parts)
+            candidate = " ".join(parts)
+            if candidate != lowered:
+                return candidate
+        return " ".join(parts)
+
+    chars = list(lowered)
     if len(chars) < 3:
-        return value
+        return lowered
     for _ in range(12):
         random.shuffle(chars)
         candidate = "".join(chars)
-        if candidate.lower() != value.lower():
+        if candidate != lowered:
             return candidate
     return "".join(chars)
 
@@ -157,7 +167,7 @@ def build_question(word: Word, mode: str, all_words: list[Word]) -> dict:
         return {
             "word_id": word.id,
             "exercise_type": "missing",
-            "prompt": f"Fill in the missing letters: {missing_letters(word.word)}",
+            "prompt": f"Fill in the missing letters: {missing_letters(word.word.lower())}",
             "options": [],
             "correct_answer": word.word,
             "answer_hint": "Type the full word",

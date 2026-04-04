@@ -520,10 +520,6 @@ label {
   margin-bottom: 0.5rem;
 }
 
-.question-meta strong {
-  text-transform: capitalize;
-}
-
 .review-grid {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
 }
