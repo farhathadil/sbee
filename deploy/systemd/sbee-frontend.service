@@ -1,0 +1,19 @@
+[Unit]
+Description=SBee frontend SPA server
+After=network-online.target sbee-backend.service
+Wants=network-online.target
+Requires=sbee-backend.service
+
+[Service]
+Type=simple
+User=faa
+Group=faa
+WorkingDirectory=/home/faa/sbee/frontend
+Environment=PATH=/home/faa/sbee/.localnode/node-v22.11.0-linux-x64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStartPre=/home/faa/sbee/.localnode/node-v22.11.0-linux-x64/bin/npm run build
+ExecStart=/usr/bin/python3 /home/faa/sbee/frontend/serve_spa.py --host 0.0.0.0 --port 8080 --dir /home/faa/sbee/frontend/dist --api-base http://127.0.0.1:8000
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=sbee.target

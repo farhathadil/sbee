@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import os
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import ImportBatch, ImportItem, QuizAttempt, Word
-from ..schemas import ImportItemUpdate, WordCreate, WordOut, WordUpdate
+from ..models import ImportBatch, ImportItem, QuizAttempt, StepSubmission, StudentStepProgress, Word
+from ..schemas import ImportItemUpdate, StepReviewOut, WordCreate, WordOut, WordUpdate
 from ..security import require_admin
 from ..services.parser import parse_csv, parse_pdf
 
@@ -103,6 +105,7 @@ def dashboard(_user=Depends(require_admin), db: Session = Depends(get_db)):
     total_import_batches = db.scalar(select(func.count()).select_from(ImportBatch)) or 0
     pending_items = db.scalar(select(func.count()).select_from(ImportItem).where(ImportItem.status == "pending")) or 0
     total_attempts = db.scalar(select(func.count()).select_from(QuizAttempt)) or 0
+    pending_step_reviews = db.scalar(select(func.count()).select_from(StepSubmission).where(StepSubmission.review_status == "pending")) or 0
     avg_score = db.scalar(select(func.avg(QuizAttempt.score_percent))) or 0
     recent_attempts = db.scalars(select(QuizAttempt).order_by(QuizAttempt.completed_at.desc()).limit(8)).all()
 
@@ -110,11 +113,13 @@ def dashboard(_user=Depends(require_admin), db: Session = Depends(get_db)):
         "total_words": total_words,
         "total_import_batches": total_import_batches,
         "pending_items": pending_items,
+        "pending_step_reviews": pending_step_reviews,
         "total_attempts": total_attempts,
         "average_score": round(float(avg_score), 2),
         "recent_attempts": [
             {
                 "id": attempt.id,
+                "step_number": db.scalar(select(StepSubmission.step_number).where(StepSubmission.attempt_id == attempt.id).limit(1)),
                 "student_name": attempt.student_name,
                 "mode": attempt.mode,
                 "difficulty": attempt.difficulty,
@@ -124,6 +129,67 @@ def dashboard(_user=Depends(require_admin), db: Session = Depends(get_db)):
             for attempt in recent_attempts
         ],
     }
+
+
+@router.get("/step-reviews", response_model=list[StepReviewOut])
+def list_step_reviews(status: str | None = Query(default=None), _user=Depends(require_admin), db: Session = Depends(get_db)):
+    stmt = (
+        select(StepSubmission, QuizAttempt)
+        .join(QuizAttempt, QuizAttempt.id == StepSubmission.attempt_id)
+        .order_by(StepSubmission.submitted_at.desc())
+    )
+    if status:
+        stmt = stmt.where(StepSubmission.review_status == status)
+
+    rows = db.execute(stmt).all()
+    return [
+        StepReviewOut(
+            submission_id=submission.id,
+            student_name=submission.student_name,
+            step_number=submission.step_number,
+            review_status=submission.review_status,
+            submitted_at=submission.submitted_at,
+            reviewed_at=submission.reviewed_at,
+            reviewed_by=submission.reviewed_by,
+            score_percent=attempt.score_percent,
+            correct_answers=attempt.correct_answers,
+            total_questions=attempt.total_questions,
+            mode=attempt.mode,
+        )
+        for submission, attempt in rows
+    ]
+
+
+@router.post("/step-reviews/{submission_id}/complete")
+def complete_step_review(submission_id: int, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    submission = db.get(StepSubmission, submission_id)
+    if not submission:
+        raise HTTPException(status_code=404, detail="Step submission not found")
+    if submission.review_status == "reviewed":
+        return {"ok": True, "student_name": submission.student_name, "next_step": submission.step_number + 1}
+
+    progress = db.scalar(select(StudentStepProgress).where(StudentStepProgress.student_name == submission.student_name))
+    if not progress:
+        progress = StudentStepProgress(
+            student_name=submission.student_name,
+            current_step=max(1, submission.step_number),
+            unlocked_step=max(1, submission.step_number),
+            pending_review_step=submission.step_number,
+        )
+        db.add(progress)
+        db.flush()
+
+    submission.review_status = "reviewed"
+    submission.reviewed_by = admin.username
+    submission.reviewed_at = datetime.utcnow()
+
+    if progress.pending_review_step == submission.step_number:
+        progress.pending_review_step = None
+        progress.unlocked_step = max(progress.unlocked_step, submission.step_number + 1)
+        progress.current_step = max(progress.current_step, submission.step_number + 1)
+
+    db.commit()
+    return {"ok": True, "student_name": submission.student_name, "next_step": progress.current_step}
 
 
 @router.get("/imports/{batch_id}/items")

@@ -64,6 +64,9 @@ class QuizGenerateResponse(BaseModel):
     mode: str
     difficulty: str
     timed_seconds: int | None
+    step_number: int
+    step_size: int
+    total_steps: int
     questions: list[QuizQuestion]
 
 
@@ -85,9 +88,11 @@ class QuizSubmitRequest(BaseModel):
 
 class QuizSubmitResponse(BaseModel):
     attempt_id: int
+    step_number: int
     total_questions: int
     correct_answers: int
     score_percent: float
+    review_status: str
     review: list[dict]
 
 
@@ -95,8 +100,26 @@ class ProgressResponse(BaseModel):
     student_name: str
     attempts: int
     overall_accuracy: float
+    current_step: int
+    unlocked_step: int
+    pending_review_step: int | None = None
+    total_steps: int
     weak_words: list[dict]
     history: list[dict]
+
+
+class StepReviewOut(BaseModel):
+    submission_id: int
+    student_name: str
+    step_number: int
+    review_status: str
+    submitted_at: datetime
+    reviewed_at: datetime | None = None
+    reviewed_by: str | None = None
+    score_percent: float
+    correct_answers: int
+    total_questions: int
+    mode: str
 
 
 class AuthLoginRequest(BaseModel):

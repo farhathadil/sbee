@@ -1,0 +1,6 @@
+[Unit]
+Description=SBee application stack
+Wants=sbee-backend.service sbee-frontend.service
+
+[Install]
+WantedBy=multi-user.target

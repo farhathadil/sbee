@@ -55,11 +55,6 @@ export default function LoginPage({ onLogin }) {
             {busy ? "Signing in..." : "Sign in"}
           </button>
         </form>
-        <div className="login-hint">
-          <strong>Default passwords</strong>
-          <span>`admin` uses `admin123`</span>
-          <span>`user1` and `user2` use `user123`</span>
-        </div>
       </section>
     </div>
   );

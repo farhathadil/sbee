@@ -8,15 +8,7 @@ function resolveApiBaseUrl() {
     return envBaseUrl;
   }
 
-  if (typeof window === "undefined") {
-    return "/";
-  }
-
-  if (window.location.port === "5173") {
-    return "/";
-  }
-
-  return `${window.location.protocol}//${window.location.hostname}:8000/`;
+  return "/";
 }
 
 const api = axios.create({

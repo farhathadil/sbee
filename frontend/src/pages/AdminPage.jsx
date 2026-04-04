@@ -5,6 +5,7 @@ const EMPTY_WORD = { word: "", meaning: "", difficulty: "medium" };
 
 export default function AdminPage() {
   const [dashboard, setDashboard] = useState(null);
+  const [stepReviews, setStepReviews] = useState([]);
   const [batches, setBatches] = useState([]);
   const [batchId, setBatchId] = useState("");
   const [items, setItems] = useState([]);
@@ -21,7 +22,7 @@ export default function AdminPage() {
   }, []);
 
   async function bootstrap() {
-    await Promise.all([loadDashboard(), loadBatches(), loadWords("")]);
+    await Promise.all([loadDashboard(), loadStepReviews(), loadBatches(), loadWords("")]);
   }
 
   async function loadDashboard() {
@@ -32,6 +33,11 @@ export default function AdminPage() {
   async function loadBatches() {
     const { data } = await api.get("/api/admin/imports");
     setBatches(data);
+  }
+
+  async function loadStepReviews() {
+    const { data } = await api.get("/api/admin/step-reviews?status=pending");
+    setStepReviews(data);
   }
 
   async function loadItems(id) {
@@ -172,6 +178,21 @@ export default function AdminPage() {
     }
   }
 
+  async function completeStepReview(submissionId, studentName, stepNumber) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { data } = await api.post(`/api/admin/step-reviews/${submissionId}/complete`);
+      setMessage(`Reviewed ${studentName} step ${stepNumber}. Next unlocked step: ${data.next_step}.`);
+      await Promise.all([loadDashboard(), loadStepReviews()]);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Failed to complete step review");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function patchItem(id, key, value) {
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, [key]: value } : item)));
   }
@@ -227,6 +248,10 @@ export default function AdminPage() {
           <strong>{dashboard?.total_attempts ?? "..."}</strong>
         </article>
         <article className="stat-card">
+          <span>Pending step reviews</span>
+          <strong>{dashboard?.pending_step_reviews ?? "..."}</strong>
+        </article>
+        <article className="stat-card">
           <span>Average score</span>
           <strong>{dashboard ? `${dashboard.average_score}%` : "..."}</strong>
         </article>
@@ -269,6 +294,28 @@ export default function AdminPage() {
         <section className="panel">
           <div className="panel-head">
             <div>
+              <p className="eyebrow">Step reviews</p>
+              <h3>Approve completed student steps</h3>
+            </div>
+          </div>
+          {!stepReviews.length && <p className="muted">No student steps are waiting for review.</p>}
+          <div className="mini-list">
+            {stepReviews.map((review) => (
+              <div key={review.submission_id} className="mini-card review-queue-card">
+                <strong>{review.student_name}</strong>
+                <span>Step {review.step_number} / {review.mode}</span>
+                <span>{review.correct_answers}/{review.total_questions} correct ({review.score_percent}%)</span>
+                <button disabled={busy} onClick={() => completeStepReview(review.submission_id, review.student_name, review.step_number)}>
+                  Mark Reviewed and Unlock Next Step
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
               <p className="eyebrow">Recent activity</p>
               <h3>Latest quiz attempts</h3>
             </div>
@@ -278,7 +325,7 @@ export default function AdminPage() {
             {dashboard?.recent_attempts?.map((attempt) => (
               <div key={attempt.id} className="mini-card">
                 <strong>{attempt.student_name}</strong>
-                <span>{attempt.mode} / {attempt.difficulty}</span>
+                <span>Step {attempt.step_number || "?"} / {attempt.mode}</span>
                 <span>{attempt.score_percent}%</span>
               </div>
             ))}

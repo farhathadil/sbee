@@ -452,6 +452,10 @@ label {
   gap: 0.25rem;
 }
 
+.review-queue-card button {
+  margin-top: 0.45rem;
+}
+
 .progress-card {
   display: grid;
   align-content: start;

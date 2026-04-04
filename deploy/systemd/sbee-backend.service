@@ -1,0 +1,17 @@
+[Unit]
+Description=SBee FastAPI backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=faa
+Group=faa
+WorkingDirectory=/home/faa/sbee/backend
+Environment=DEFAULT_SEED_CSV=/home/faa/sbee/Spelling_Bee_2026_Grade7_8.csv
+ExecStart=/home/faa/sbee/scripts/run-backend-service.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=sbee.target

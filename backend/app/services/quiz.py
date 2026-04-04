@@ -7,10 +7,11 @@ from difflib import SequenceMatcher
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from ..models import StudentWordStat, Word
+from ..models import StepSubmission, StudentStepProgress, StudentWordStat, Word
 
 
 EXERCISES = ["match", "jumbled", "missing", "meaning"]
+STEP_SIZE = 20
 
 
 def scramble_word(value: str) -> str:
@@ -53,6 +54,40 @@ def meaning_correct(expected: str, given: str) -> bool:
     return ratio >= 0.62
 
 
+def get_or_create_step_progress(db: Session, student_name: str) -> StudentStepProgress:
+    progress = db.scalar(select(StudentStepProgress).where(StudentStepProgress.student_name == student_name))
+    if progress:
+        return progress
+
+    progress = StudentStepProgress(student_name=student_name, current_step=1, unlocked_step=1, pending_review_step=None)
+    db.add(progress)
+    db.commit()
+    db.refresh(progress)
+    return progress
+
+
+def count_total_steps(db: Session, difficulty: str) -> int:
+    stmt = select(Word.id).where(Word.is_active.is_(True))
+    if difficulty != "any":
+        stmt = stmt.where(Word.difficulty == difficulty)
+    total_words = len(list(db.scalars(stmt).all()))
+    return max(1, (total_words + STEP_SIZE - 1) // STEP_SIZE)
+
+
+def fetch_step_words(db: Session, difficulty: str, step_number: int) -> list[Word]:
+    stmt = select(Word).where(Word.is_active.is_(True)).order_by(Word.id.asc())
+    if difficulty != "any":
+        stmt = stmt.where(Word.difficulty == difficulty)
+
+    words = list(db.scalars(stmt).all())
+    if not words:
+        return []
+
+    start = max(0, (step_number - 1) * STEP_SIZE)
+    end = start + STEP_SIZE
+    return words[start:end]
+
+
 def fetch_words(db: Session, difficulty: str, count: int, student_name: str, weak_only: bool) -> list[Word]:
     stmt = select(Word).where(Word.is_active.is_(True))
     if difficulty != "any":
@@ -79,6 +114,14 @@ def fetch_words(db: Session, difficulty: str, count: int, student_name: str, wea
 
     random.shuffle(words)
     return words[:count]
+
+
+def latest_step_submission(db: Session, student_name: str, step_number: int) -> StepSubmission | None:
+    return db.scalar(
+        select(StepSubmission)
+        .where(StepSubmission.student_name == student_name, StepSubmission.step_number == step_number)
+        .order_by(StepSubmission.submitted_at.desc())
+    )
 
 
 def build_question(word: Word, mode: str, all_words: list[Word]) -> dict:

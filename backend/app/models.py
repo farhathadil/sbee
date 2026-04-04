@@ -103,3 +103,27 @@ class StudentWordStat(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     correct: Mapped[int] = mapped_column(Integer, default=0)
     last_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class StudentStepProgress(Base):
+    __tablename__ = "student_step_progress"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    student_name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
+    current_step: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    unlocked_step: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    pending_review_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class StepSubmission(Base):
+    __tablename__ = "step_submissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    student_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    step_number: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("quiz_attempts.id", ondelete="CASCADE"), nullable=False, index=True)
+    review_status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False, index=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

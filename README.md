@@ -146,6 +146,40 @@ npm install
 npm run dev
 ```
 
+## Run With systemd
+
+This repo includes `systemd` units for the backend and frontend, plus a target that starts both together.
+
+### Service files
+
+- `deploy/systemd/sbee-backend.service`
+- `deploy/systemd/sbee-frontend.service`
+- `deploy/systemd/sbee.target`
+
+### Install and enable
+
+The install script copies the unit files into `/etc/systemd/system`, reloads `systemd`, and enables the app target on boot.
+
+```bash
+cd /home/faa/sbee
+chmod +x scripts/install-systemd-services.sh
+sudo ./scripts/install-systemd-services.sh
+```
+
+### Manage the app
+
+```bash
+sudo systemctl status sbee.target sbee-backend.service sbee-frontend.service
+sudo systemctl restart sbee.target
+sudo journalctl -u sbee-backend.service -u sbee-frontend.service -f
+```
+
+### Notes
+
+- The backend service runs from `backend/.venv` on port `8000`
+- The frontend service rebuilds `frontend/dist` before starting and serves it on port `8080`
+- The units are currently configured for user `faa` and project path `/home/faa/sbee`
+
 ## Notes
 
 - SQLite data is stored in `backend/data/spellingbee.db`

@@ -7,10 +7,10 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import QuizAnswer, QuizAttempt, StudentWordStat, Word
+from ..models import QuizAnswer, QuizAttempt, StepSubmission, StudentWordStat, Word
 from ..schemas import ProgressResponse, QuizGenerateRequest, QuizGenerateResponse, QuizQuestion, QuizSubmitRequest, QuizSubmitResponse
 from ..security import require_student_or_admin
-from ..services.quiz import build_question, check_answer, fetch_words
+from ..services.quiz import STEP_SIZE, build_question, check_answer, count_total_steps, fetch_step_words, fetch_words, get_or_create_step_progress
 
 router = APIRouter(prefix="/api", tags=["quiz"])
 
@@ -18,11 +18,18 @@ router = APIRouter(prefix="/api", tags=["quiz"])
 @router.post("/quiz/generate", response_model=QuizGenerateResponse)
 def generate_quiz(payload: QuizGenerateRequest, user=Depends(require_student_or_admin), db: Session = Depends(get_db)):
     student_name = user.username
-    words = fetch_words(db, payload.difficulty, payload.count, student_name, payload.weak_only)
+    step_progress = get_or_create_step_progress(db, student_name)
+    total_steps = count_total_steps(db, "any")
+    step_number = min(step_progress.current_step, total_steps)
+
+    if step_progress.pending_review_step == step_number:
+        raise HTTPException(status_code=409, detail=f"Step {step_number} is awaiting admin review before the next step unlocks")
+
+    words = fetch_step_words(db, "any", step_number)
     if not words:
         raise HTTPException(status_code=404, detail="No words available for this quiz setup")
 
-    full_pool = fetch_words(db, payload.difficulty, 500, student_name, False)
+    full_pool = fetch_words(db, "any", 500, student_name, False)
     questions: list[QuizQuestion] = []
 
     for idx, word in enumerate(words, start=1):
@@ -41,8 +48,11 @@ def generate_quiz(payload: QuizGenerateRequest, user=Depends(require_student_or_
     return QuizGenerateResponse(
         generated_at=datetime.utcnow(),
         mode=payload.mode,
-        difficulty=payload.difficulty,
+        difficulty="any",
         timed_seconds=payload.timed_seconds,
+        step_number=step_number,
+        step_size=STEP_SIZE,
+        total_steps=total_steps,
         questions=questions,
     )
 
@@ -52,11 +62,24 @@ def submit_quiz(payload: QuizSubmitRequest, user=Depends(require_student_or_admi
     if not payload.answers:
         raise HTTPException(status_code=400, detail="Quiz answers are required")
 
+    step_progress = get_or_create_step_progress(db, user.username)
+    total_steps = count_total_steps(db, "any")
+    step_number = min(step_progress.current_step, total_steps)
+    if step_progress.pending_review_step == step_number:
+        raise HTTPException(status_code=409, detail=f"Step {step_number} is awaiting admin review")
+
+    allowed_word_ids = {word.id for word in fetch_step_words(db, "any", step_number)}
+    if not allowed_word_ids:
+        raise HTTPException(status_code=404, detail="No words available for this step")
+
     correct = 0
     answer_models: list[QuizAnswer] = []
     review: list[dict] = []
 
     for answer in payload.answers:
+        if answer.word_id not in allowed_word_ids:
+            raise HTTPException(status_code=400, detail="Quiz submission does not match the current step word list")
+
         word = db.get(Word, answer.word_id)
         if not word:
             raise HTTPException(status_code=404, detail=f"Word id {answer.word_id} not found")
@@ -97,7 +120,7 @@ def submit_quiz(payload: QuizSubmitRequest, user=Depends(require_student_or_admi
     attempt = QuizAttempt(
         student_name=user.username,
         mode=payload.mode,
-        difficulty=payload.difficulty,
+        difficulty="any",
         timed_seconds=payload.timed_seconds,
         total_questions=total,
         correct_answers=correct,
@@ -109,6 +132,16 @@ def submit_quiz(payload: QuizSubmitRequest, user=Depends(require_student_or_admi
     )
     db.add(attempt)
     db.flush()
+    db.add(
+        StepSubmission(
+            student_name=user.username,
+            step_number=step_number,
+            attempt_id=attempt.id,
+            review_status="pending",
+            submitted_at=now,
+        )
+    )
+    step_progress.pending_review_step = step_number
 
     for answer in answer_models:
         stat = db.scalar(
@@ -132,9 +165,11 @@ def submit_quiz(payload: QuizSubmitRequest, user=Depends(require_student_or_admi
 
     return QuizSubmitResponse(
         attempt_id=attempt.id,
+        step_number=step_number,
         total_questions=total,
         correct_answers=correct,
         score_percent=score,
+        review_status="pending",
         review=review,
     )
 
@@ -144,6 +179,7 @@ def student_progress(student_name: str, user=Depends(require_student_or_admin), 
     if user.role != "admin" and student_name != user.username:
         raise HTTPException(status_code=403, detail="You can only access your own progress")
 
+    step_progress = get_or_create_step_progress(db, student_name)
     attempts = db.scalars(
         select(QuizAttempt).where(QuizAttempt.student_name == student_name).order_by(QuizAttempt.completed_at.desc()).limit(20)
     ).all()
@@ -182,6 +218,9 @@ def student_progress(student_name: str, user=Depends(require_student_or_admin), 
     history = [
         {
             "attempt_id": a.id,
+            "step_number": db.scalar(
+                select(StepSubmission.step_number).where(StepSubmission.attempt_id == a.id).limit(1)
+            ),
             "mode": a.mode,
             "difficulty": a.difficulty,
             "score_percent": a.score_percent,
@@ -198,6 +237,10 @@ def student_progress(student_name: str, user=Depends(require_student_or_admin), 
         student_name=student_name,
         attempts=total_attempts,
         overall_accuracy=overall_accuracy,
+        current_step=step_progress.current_step,
+        unlocked_step=step_progress.unlocked_step,
+        pending_review_step=step_progress.pending_review_step,
+        total_steps=count_total_steps(db, "any"),
         weak_words=weak_words,
         history=history,
     )

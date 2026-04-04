@@ -3,10 +3,7 @@ import api from "../lib/api";
 
 const DEFAULT_CONFIG = {
   mode: "mixed",
-  difficulty: "any",
-  count: 10,
   timed_seconds: 120,
-  weak_only: false,
 };
 
 export default function StudentPage({ currentUser }) {
@@ -46,6 +43,7 @@ export default function StudentPage({ currentUser }) {
   );
 
   const accuracyTone = progress?.overall_accuracy ?? 0;
+  const waitingForReview = Boolean(progress?.pending_review_step);
 
   useEffect(() => {
     loadProgress(currentUser.username);
@@ -74,8 +72,10 @@ export default function StudentPage({ currentUser }) {
       const payload = {
         ...config,
         student_name: currentUser.username,
-        count: Number(config.count),
+        difficulty: "any",
+        count: 20,
         timed_seconds: Number(config.timed_seconds) || null,
+        weak_only: false,
       };
       const { data } = await api.post("/api/quiz/generate", payload);
       setQuestions(data.questions);
@@ -103,7 +103,7 @@ export default function StudentPage({ currentUser }) {
       const payload = {
         student_name: currentUser.username,
         mode: config.mode,
-        difficulty: config.difficulty,
+        difficulty: "any",
         timed_seconds: config.timed_seconds ? Number(config.timed_seconds) : null,
         duration_seconds: durationSeconds,
         answers: questions.map((question) => ({
@@ -147,8 +147,8 @@ export default function StudentPage({ currentUser }) {
           </p>
         </div>
         <div className="hero-badge">
-          <span>Progress</span>
-          <strong>{progress ? `${progress.overall_accuracy}%` : "Ready"}</strong>
+          <span>Current step</span>
+          <strong>{progress ? `${progress.current_step}/${progress.total_steps}` : "Ready"}</strong>
         </div>
       </section>
 
@@ -172,6 +172,15 @@ export default function StudentPage({ currentUser }) {
               <strong>{currentUser.username}</strong>
               <p className="muted">Quiz history and weak-word tracking are tied to this account.</p>
             </div>
+            <div className="account-panel">
+              <span className="eyebrow">Step plan</span>
+              <strong>{progress ? `Step ${progress.current_step}` : "Step 1"}</strong>
+              <p className="muted">
+                {waitingForReview
+                  ? `Step ${progress.pending_review_step} is waiting for admin review before the next step unlocks.`
+                  : "Each step uses the next 20 words in order."}
+              </p>
+            </div>
             <label>
               Quiz mode
               <select value={config.mode} onChange={(event) => setConfig({ ...config, mode: event.target.value })}>
@@ -183,25 +192,6 @@ export default function StudentPage({ currentUser }) {
               </select>
             </label>
             <label>
-              Difficulty
-              <select value={config.difficulty} onChange={(event) => setConfig({ ...config, difficulty: event.target.value })}>
-                <option value="any">Any</option>
-                <option value="easy">Easy</option>
-                <option value="medium">Medium</option>
-                <option value="hard">Hard</option>
-              </select>
-            </label>
-            <label>
-              Number of questions
-              <input
-                type="number"
-                min="1"
-                max="50"
-                value={config.count}
-                onChange={(event) => setConfig({ ...config, count: event.target.value })}
-              />
-            </label>
-            <label>
               Timed test in seconds
               <input
                 type="number"
@@ -211,17 +201,9 @@ export default function StudentPage({ currentUser }) {
                 onChange={(event) => setConfig({ ...config, timed_seconds: event.target.value })}
               />
             </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={config.weak_only}
-                onChange={(event) => setConfig({ ...config, weak_only: event.target.checked })}
-              />
-              Weak-word review only
-            </label>
           </div>
           <div className="inline-actions">
-            <button disabled={loading} onClick={startQuiz}>Start quiz</button>
+            <button disabled={loading || waitingForReview} onClick={startQuiz}>Start current step</button>
             <button className="secondary" disabled={loading} onClick={resetSession}>Reset</button>
           </div>
         </section>
@@ -238,7 +220,9 @@ export default function StudentPage({ currentUser }) {
             <span>overall accuracy</span>
           </div>
           <p className="muted">
-            {progress ? `${progress.attempts} recorded attempts for ${progress.student_name}.` : "Start a quiz to begin tracking history and weak words."}
+            {progress
+              ? `${progress.attempts} recorded attempts for ${progress.student_name}. ${progress.pending_review_step ? `Step ${progress.pending_review_step} is pending admin review.` : `Unlocked through step ${progress.unlocked_step}.`}`
+              : "Start a quiz to begin tracking history and weak words."}
           </p>
         </section>
       </div>
@@ -301,9 +285,10 @@ export default function StudentPage({ currentUser }) {
             </div>
             <div className="result-pill">
               <strong>{result.score_percent}%</strong>
-              <span>{result.correct_answers}/{result.total_questions} correct</span>
+              <span>Step {result.step_number}: {result.correct_answers}/{result.total_questions} correct</span>
             </div>
           </div>
+          <p className="muted">This step is waiting for admin review before the next step unlocks.</p>
           <div className="review-grid">
             {result.review.map((entry, index) => (
               <article key={`${entry.word_id}-${index}`} className={`review-card ${entry.is_correct ? "correct" : "wrong"}`}>
@@ -349,7 +334,7 @@ export default function StudentPage({ currentUser }) {
             {progress?.history?.map((attempt) => (
               <div key={attempt.attempt_id} className="list-card">
                 <strong>{attempt.score_percent}% score</strong>
-                <span>{attempt.mode} / {attempt.difficulty}</span>
+                <span>Step {attempt.step_number || "?"} / {attempt.mode}</span>
                 <span>{attempt.correct_answers}/{attempt.total_questions} correct in {attempt.duration_seconds}s</span>
               </div>
             ))}
