@@ -6,6 +6,23 @@ const DEFAULT_CONFIG = {
   timed_seconds: 120,
 };
 
+function normalizePrompt(question) {
+  if (!["jumbled", "missing"].includes(question.exercise_type)) {
+    return question;
+  }
+
+  const separator = ": ";
+  const splitAt = question.prompt.indexOf(separator);
+  if (splitAt === -1) {
+    return question;
+  }
+
+  return {
+    ...question,
+    prompt: `${question.prompt.slice(0, splitAt + separator.length)}${question.prompt.slice(splitAt + separator.length).toLowerCase()}`,
+  };
+}
+
 export default function StudentPage({ currentUser }) {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [questions, setQuestions] = useState([]);
@@ -78,7 +95,7 @@ export default function StudentPage({ currentUser }) {
         weak_only: false,
       };
       const { data } = await api.post("/api/quiz/generate", payload);
-      setQuestions(data.questions);
+      setQuestions(data.questions.map(normalizePrompt));
       setAnswers({});
       setTimer(data.timed_seconds ?? null);
       setStartedAt(Date.now());
@@ -114,7 +131,10 @@ export default function StudentPage({ currentUser }) {
         })),
       };
       const { data } = await api.post("/api/quiz/submit", payload);
-      setResult(data);
+      setResult({
+        ...data,
+        review: data.review.map((entry) => normalizePrompt(entry)),
+      });
       await loadProgress(currentUser.username);
     } catch (err) {
       setError(err?.response?.data?.detail || "Failed to submit quiz");
